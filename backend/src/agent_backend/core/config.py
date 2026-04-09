@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     app_name: str = "LangGraph Agent Platform Backend"
     app_env: str = "dev"
-    database_url: str = "sqlite+aiosqlite:///./data/dev.db"
+    database_url: str = "mysql+asyncmy://root:root@127.0.0.1:3306/agent_bot?charset=utf8mb4"
     api_key: str = "dev-api-key"
     available_models: list[str] = Field(
         default_factory=lambda: ["gpt-4o-mini", "agent-langgraph-v1"]

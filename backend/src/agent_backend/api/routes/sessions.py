@@ -1,22 +1,13 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_backend.api.deps import require_platform_user
 from agent_backend.core.errors import AppException
 from agent_backend.core.responses import success_response
-from agent_backend.db.models import (
-    ChatSession,
-    Execution,
-    ExecutionEvent,
-    ExecutionNode,
-    Message,
-    SubagentRecord,
-    ToolCall,
-    User,
-)
+from agent_backend.db.models import ChatSession, Message, User
 from agent_backend.db.session import get_db_session
 from agent_backend.schemas.sessions import MessageRead, SessionCreate, SessionRead, SessionUpdate
 from agent_backend.utils.ids import generate_uid
@@ -26,7 +17,12 @@ router = APIRouter()
 
 
 async def _get_session_by_uid(db: AsyncSession, session_uid: str) -> ChatSession:
-    result = await db.scalar(select(ChatSession).where(ChatSession.session_uid == session_uid))
+    result = await db.scalar(
+        select(ChatSession).where(
+            ChatSession.session_uid == session_uid,
+            ChatSession.is_deleted == 0,
+        )
+    )
     if not result:
         raise AppException(status_code=404, code=4002, message="session not found")
     return result
@@ -50,6 +46,7 @@ async def create_session(
         user_id=user.id,
         title=payload.title,
         status="idle",
+        last_message_preview=None,
     )
     db.add(session_record)
     await db.commit()
@@ -73,7 +70,10 @@ async def list_sessions(
     if not user:
         raise AppException(status_code=404, code=4001, message="user not found")
 
-    base_stmt = select(ChatSession).where(ChatSession.user_id == user.id)
+    base_stmt = select(ChatSession).where(
+        ChatSession.user_id == user.id,
+        ChatSession.is_deleted == 0,
+    )
     total = await db.scalar(select(func.count()).select_from(base_stmt.subquery()))
     stmt = (
         base_stmt.order_by(ChatSession.updated_at.desc())
@@ -127,29 +127,7 @@ async def delete_session(
     session_record = await _get_session_by_uid(db, session_uid)
     if session_record.user_id != current_user.id:
         raise AppException(status_code=404, code=4002, message="session not found")
-    execution_ids = list(
-        (
-            await db.scalars(
-                select(Execution.id).where(Execution.session_id == session_record.id)
-            )
-        ).all()
-    )
-    if execution_ids:
-        await db.execute(
-            delete(ExecutionEvent).where(ExecutionEvent.execution_id.in_(execution_ids))
-        )
-        await db.execute(
-            delete(ExecutionNode).where(ExecutionNode.execution_id.in_(execution_ids))
-        )
-        await db.execute(delete(ToolCall).where(ToolCall.execution_id.in_(execution_ids)))
-        await db.execute(
-            delete(SubagentRecord).where(SubagentRecord.execution_id.in_(execution_ids))
-        )
-        await db.execute(delete(Message).where(Message.execution_id.in_(execution_ids)))
-        await db.execute(delete(Execution).where(Execution.id.in_(execution_ids)))
-
-    await db.execute(delete(Message).where(Message.session_id == session_record.id))
-    await db.delete(session_record)
+    session_record.is_deleted = 1
     await db.commit()
     return success_response({"session_uid": session_uid, "deleted": True})
 
@@ -168,7 +146,7 @@ async def list_messages(
     base_stmt = select(Message).where(Message.session_id == session_record.id)
     total = await db.scalar(select(func.count()).select_from(base_stmt.subquery()))
     stmt = (
-        base_stmt.order_by(Message.created_at.asc())
+        base_stmt.order_by(Message.seq_no.asc(), Message.created_at.asc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     )

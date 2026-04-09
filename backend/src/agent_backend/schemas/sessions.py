@@ -15,19 +15,22 @@ class SessionCreate(BaseModel):
 class SessionUpdate(BaseModel):
     title: str | None = None
     status: str | None = None
-    thread_id: str | None = None
 
 
 class SessionRead(TimestampedModel):
     session_uid: str
     title: str
     status: str
-    thread_id: str | None = None
+    last_message_preview: str | None = None
 
 
 class MessageRead(ORMModel):
     message_uid: str
     role: str
-    content: str
+    content: str | None
     message_type: str
+    name: str | None = None
+    content_format: str
+    token_count: int
+    seq_no: int
     created_at: datetime

@@ -1,13 +1,13 @@
 # LangGraph Agent Backend
 
-基于 `prd.md` 和 `api.md` 搭建的后端接口服务首版，目标是先把协议层、会话层和执行链路跑通，方便前端联调与后续接入真实 LangGraph。
+基于 `prd.md`、`api.md` 和 `database.md` 搭建的后端接口服务首版，目标是先把协议层、会话层和执行链路跑通，方便前端联调与后续接入真实 LangGraph。
 
 ## 当前能力
 
 - 提供 OpenAI 兼容子集接口：`GET /v1/models`、`POST /v1/responses`
 - 提供平台业务接口：用户、会话、消息、执行详情、事件、节点、工具调用、subagent、停止生成
-- 按 `execution_uid` 持久化 thought summary、节点状态、工具调用、subagent 结果和 token 事件
-- 默认使用 SQLite 快速启动，本地联调零额外依赖；设置 `DATABASE_URL` 后可切换到 MySQL
+- 按 `database.md` 持久化 users / sessions / messages / executions / execution_nodes / tool_calls / subagent_records / thought_summaries / execution_events
+- 默认连接本地 Docker MySQL，并使用 `mysql:9.6.0` 实测通过
 
 ## 项目结构与职责
 
@@ -15,6 +15,9 @@
 backend/
 ├── pyproject.toml                  # uv / Python 依赖与测试配置
 ├── README.md                      # 后端说明、结构职责、启动方式
+├── .env.example                   # 本地 MySQL 开发环境示例配置
+├── sql/
+│   └── mysql_init.sql             # 对齐 database.md 的 MySQL 初始化脚本
 ├── src/agent_backend/
 │   ├── main.py                    # FastAPI 应用入口、生命周期、异常处理
 │   ├── api/
@@ -34,8 +37,8 @@ backend/
 │   │   └── security.py            # OpenAI 兼容层鉴权
 │   ├── db/
 │   │   ├── base.py                # SQLAlchemy Base 与时间戳基类
-│   │   ├── models.py              # users / sessions / messages / executions 等表模型
-│   │   └── session.py             # engine、AsyncSession、建表初始化
+│   │   ├── models.py              # 与 database.md 对齐的 ORM 表结构
+│   │   └── session.py             # engine、AsyncSession、SQLite/MySQL 初始化逻辑
 │   ├── schemas/
 │   │   ├── common.py              # ORM 输出模型公共基类
 │   │   ├── responses.py           # /v1/responses 协议模型
@@ -43,7 +46,7 @@ backend/
 │   │   ├── sessions.py            # 会话与消息请求响应模型
 │   │   └── executions.py          # 执行链路请求响应模型
 │   ├── services/
-│   │   ├── response_service.py    # /v1/responses 编排入口，负责落库与响应组装
+│   │   ├── response_service.py    # /v1/responses 编排入口，负责按新表结构落库
 │   │   └── simulation.py          # 可替换的 LangGraph 模拟执行器
 │   └── utils/
 │       └── ids.py                 # 平台 UID 生成
@@ -58,6 +61,7 @@ backend/
 - `db` 层负责持久化模型与数据库连接管理
 - `schemas` 层负责接口边界，避免数据库对象直接暴露给前端
 - `core` 层沉淀配置、错误处理和鉴权等横切能力
+- MySQL 空库启动时会自动执行 `sql/mysql_init.sql`；SQLite 测试环境仍使用 ORM `create_all`
 
 ## 运行方式
 
@@ -67,20 +71,33 @@ uv sync
 uv run uvicorn agent_backend.main:app --reload
 ```
 
+建议先准备环境变量：
+
+```bash
+cp .env.example .env
+```
+
 默认凭证和库：
 
 - `X-API-Key: dev-api-key` 用于访问 `/v1/*`
 - `X-User-Uid: <user_uid>` 用于访问 `/api/*`
-- 默认数据库：`sqlite+aiosqlite:///./data/dev.db`
+- 默认数据库：`mysql+asyncmy://root:root@127.0.0.1:3306/agent_bot?charset=utf8mb4`
 
-如果切换到 MySQL，只需要设置：
+如果你的本地 Docker MySQL 账号、密码、端口不同，只需要调整：
 
 ```bash
-export DATABASE_URL="mysql+aiomysql://user:password@127.0.0.1:3306/agent_bot"
+export DATABASE_URL="mysql+asyncmy://user:password@127.0.0.1:3306/agent_bot?charset=utf8mb4"
+```
+
+如果要手动初始化数据库，也可以直接执行：
+
+```bash
+mysql -h 127.0.0.1 -P 3306 -u root -p agent_bot < sql/mysql_init.sql
 ```
 
 ## 已知约束
 
 - 当前 `WorkflowSimulator` 负责返回可联调的执行结果，尚未接入真实 LangGraph 和大模型
 - `POST /api/chat/stop` 已有接口和状态更新，真实中断需要后续接入异步执行任务和取消信号
-- 建表当前由应用启动自动执行，生产环境建议补充 Alembic 迁移
+- 当前已经对 `mysql:9.6.0` 做过容器级冒烟验证；SQLite 仍保留给自动化测试使用
+- 生产环境仍建议补充 Alembic 迁移，而不是长期依赖启动时初始化

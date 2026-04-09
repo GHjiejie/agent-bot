@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime
-from math import ceil
 from typing import AsyncIterator
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_backend.core.config import get_settings
@@ -18,6 +16,7 @@ from agent_backend.db.models import (
     ExecutionNode,
     Message,
     SubagentRecord,
+    ThoughtSummary,
     ToolCall,
     User,
 )
@@ -67,54 +66,70 @@ class ResponseService:
             prompt=latest_user_text,
         )
         chat_session.status = "running"
+        user_message_seq = await self._next_message_seq(db, chat_session.id)
+
+        user_message = Message(
+            message_uid=generate_uid("msg"),
+            session_id=chat_session.id,
+            user_id=user.id,
+            role="user",
+            content=latest_user_text,
+            message_type="normal",
+            content_format="markdown",
+            token_count=max(1, len(latest_user_text) // 4),
+            seq_no=user_message_seq,
+        )
+        db.add(user_message)
+        await db.flush()
 
         response_id = generate_uid("resp")
+        trace_id = str(payload.metadata.get("trace_id") or generate_uid("trace"))
         execution = Execution(
             execution_uid=generate_uid("exec"),
             response_id=response_id,
             session_id=chat_session.id,
             user_id=user.id,
+            message_id=user_message.id,
+            trace_id=trace_id,
             model=payload.model,
             stream=payload.stream,
             execution_status="running",
-            request_metadata=payload.metadata,
         )
         db.add(execution)
         await db.flush()
-
-        user_message = Message(
-            message_uid=generate_uid("msg"),
-            session_id=chat_session.id,
-            execution_id=execution.id,
-            role="user",
-            content=latest_user_text,
-            message_type="normal",
-        )
-        db.add(user_message)
+        user_message.execution_id = execution.id
 
         result = self.simulator.run(
             prompt=latest_user_text,
             model=payload.model,
             tools=payload.tools,
         )
-        self._persist_execution_details(db, execution, result)
+        await self._persist_execution_details(db, execution, result)
 
         assistant_message = Message(
             message_uid=generate_uid("msg"),
             session_id=chat_session.id,
+            user_id=user.id,
             execution_id=execution.id,
             role="assistant",
             content=result.final_answer,
             message_type="final",
+            content_format="markdown",
+            token_count=result.output_tokens,
+            seq_no=user_message_seq + 1,
         )
         db.add(assistant_message)
 
         execution.execution_status = "success"
+        execution.finish_reason = "stop"
         execution.input_tokens = result.input_tokens
         execution.output_tokens = result.output_tokens
         execution.total_tokens = result.total_tokens
         execution.ended_at = utcnow()
-        chat_session.status = "idle"
+
+        chat_session.status = "completed"
+        chat_session.last_message_preview = self._preview_text(result.final_answer)
+
         await db.commit()
         await db.refresh(execution)
 
@@ -137,6 +152,7 @@ class ResponseService:
             metadata={
                 "session_uid": chat_session.session_uid,
                 "execution_uid": execution.execution_uid,
+                "trace_id": trace_id,
             },
         )
         return response, result
@@ -169,171 +185,202 @@ class ResponseService:
     ) -> ChatSession:
         if session_uid:
             result = await db.scalar(
-                select(ChatSession).where(ChatSession.session_uid == session_uid)
+                select(ChatSession).where(
+                    ChatSession.session_uid == session_uid,
+                    ChatSession.is_deleted == 0,
+                )
             )
-            if not result:
-                raise AppException(status_code=404, code=4002, message="session not found")
-            if result.user_id != user.id:
+            if not result or result.user_id != user.id:
                 raise AppException(status_code=404, code=4002, message="session not found")
             return result
 
-        title = prompt[:20] or "新会话"
         result = ChatSession(
             session_uid=generate_uid("sess"),
             user_id=user.id,
-            title=title,
+            title=prompt[:20] or "新会话",
             status="idle",
         )
         db.add(result)
         await db.flush()
         return result
 
-    def _persist_execution_details(
+    async def _next_message_seq(self, db: AsyncSession, session_id: int) -> int:
+        current_max = await db.scalar(
+            select(func.max(Message.seq_no)).where(Message.session_id == session_id)
+        )
+        return int(current_max or 0) + 1
+
+    async def _persist_execution_details(
         self,
         db: AsyncSession,
         execution: Execution,
         result: WorkflowSimulationResult,
     ) -> None:
-        sequence = 1
+        event_seq = 1
+        thought_seq = 1
+
         db.add(
             ExecutionEvent(
-                event_uid=generate_uid("evt"),
                 execution_id=execution.id,
-                sequence=sequence,
                 event_type="message_start",
-                event_status="running",
-                summary="execution started",
-                payload={"execution_uid": execution.execution_uid},
+                event_payload={
+                    "execution_uid": execution.execution_uid,
+                    "status": "running",
+                },
+                seq_no=event_seq,
             )
         )
-        sequence += 1
+        event_seq += 1
 
-        for summary in result.thought_summaries:
+        for thought_summary in result.thought_summaries:
             db.add(
-                ExecutionEvent(
-                    event_uid=generate_uid("evt"),
+                ThoughtSummary(
                     execution_id=execution.id,
-                    sequence=sequence,
-                    event_type="thought_summary",
-                    event_status="success",
-                    summary=summary,
-                    payload={"summary": summary},
+                    stage=thought_summary.stage,
+                    summary=thought_summary.summary,
+                    seq_no=thought_seq,
                 )
             )
-            sequence += 1
+            db.add(
+                ExecutionEvent(
+                    execution_id=execution.id,
+                    event_type="thought_summary",
+                    event_payload={
+                        "stage": thought_summary.stage,
+                        "summary": thought_summary.summary,
+                    },
+                    seq_no=event_seq,
+                )
+            )
+            thought_seq += 1
+            event_seq += 1
+
+        node_records: list[ExecutionNode] = []
+        for node in result.nodes:
+            node_record = ExecutionNode(
+                execution_id=execution.id,
+                node_name=node.node_name,
+                node_type=node.node_type,
+                status=node.status,
+                summary=node.summary,
+                input_payload=node.input_payload,
+                output_payload=node.output_payload,
+                started_at=node.started_at,
+                ended_at=node.ended_at,
+            )
+            db.add(node_record)
+            node_records.append(node_record)
+
+        await db.flush()
+        node_id_map = {record.node_name: record.id for record in node_records}
 
         for node in result.nodes:
             db.add(
-                ExecutionNode(
-                    node_uid=generate_uid("node"),
-                    execution_id=execution.id,
-                    node_name=node.node_name,
-                    status=node.status,
-                    summary=node.summary,
-                    started_at=node.started_at,
-                    ended_at=node.ended_at,
-                )
-            )
-            db.add(
                 ExecutionEvent(
-                    event_uid=generate_uid("evt"),
                     execution_id=execution.id,
-                    sequence=sequence,
                     event_type="node_status",
-                    event_status=node.status,
-                    summary=node.summary,
-                    payload={"node_name": node.node_name, "status": node.status},
+                    event_payload={
+                        "node_name": node.node_name,
+                        "node_type": node.node_type,
+                        "status": node.status,
+                        "summary": node.summary,
+                    },
+                    seq_no=event_seq,
                 )
             )
-            sequence += 1
+            event_seq += 1
 
         for tool_call in result.tool_calls:
             db.add(
                 ToolCall(
-                    tool_call_uid=generate_uid("tool"),
                     execution_id=execution.id,
+                    node_id=node_id_map.get(tool_call.node_name),
                     tool_name=tool_call.tool_name,
-                    arguments=tool_call.arguments,
-                    status=tool_call.status,
+                    tool_args=tool_call.tool_args,
+                    raw_result=tool_call.raw_result,
                     result_summary=tool_call.result_summary,
+                    status=tool_call.status,
                     started_at=tool_call.started_at,
                     ended_at=tool_call.ended_at,
                 )
             )
             db.add(
                 ExecutionEvent(
-                    event_uid=generate_uid("evt"),
                     execution_id=execution.id,
-                    sequence=sequence,
                     event_type="tool_call",
-                    event_status="running",
-                    summary=f"调用工具 {tool_call.tool_name}",
-                    payload={"tool_name": tool_call.tool_name, "arguments": tool_call.arguments},
+                    event_payload={
+                        "node_name": tool_call.node_name,
+                        "tool_name": tool_call.tool_name,
+                        "tool_args": tool_call.tool_args,
+                        "status": "running",
+                    },
+                    seq_no=event_seq,
                 )
             )
-            sequence += 1
+            event_seq += 1
             db.add(
                 ExecutionEvent(
-                    event_uid=generate_uid("evt"),
                     execution_id=execution.id,
-                    sequence=sequence,
                     event_type="tool_result",
-                    event_status=tool_call.status,
-                    summary=tool_call.result_summary,
-                    payload={"tool_name": tool_call.tool_name},
+                    event_payload={
+                        "node_name": tool_call.node_name,
+                        "tool_name": tool_call.tool_name,
+                        "status": tool_call.status,
+                        "result_summary": tool_call.result_summary,
+                    },
+                    seq_no=event_seq,
                 )
             )
-            sequence += 1
+            event_seq += 1
 
         for subagent in result.subagents:
             db.add(
                 SubagentRecord(
-                    subagent_uid=generate_uid("sub"),
                     execution_id=execution.id,
+                    node_id=node_id_map.get(subagent.node_name),
                     agent_name=subagent.agent_name,
-                    responsibility=subagent.responsibility,
+                    role_desc=subagent.role_desc,
                     status=subagent.status,
-                    result_summary=subagent.result_summary,
-                    duration_ms=subagent.duration_ms,
+                    input_payload=subagent.input_payload,
+                    output_summary=subagent.output_summary,
+                    output_payload=subagent.output_payload,
                     started_at=subagent.started_at,
                     ended_at=subagent.ended_at,
                 )
             )
             db.add(
                 ExecutionEvent(
-                    event_uid=generate_uid("evt"),
                     execution_id=execution.id,
-                    sequence=sequence,
                     event_type="subagent_update",
-                    event_status=subagent.status,
-                    summary=subagent.result_summary,
-                    payload={"agent_name": subagent.agent_name},
+                    event_payload={
+                        "node_name": subagent.node_name,
+                        "agent_name": subagent.agent_name,
+                        "role_desc": subagent.role_desc,
+                        "status": subagent.status,
+                        "output_summary": subagent.output_summary,
+                    },
+                    seq_no=event_seq,
                 )
             )
-            sequence += 1
+            event_seq += 1
 
         for token in self._chunk_text(result.final_answer):
             db.add(
                 ExecutionEvent(
-                    event_uid=generate_uid("evt"),
                     execution_id=execution.id,
-                    sequence=sequence,
                     event_type="token",
-                    event_status="success",
-                    payload={"delta": token},
+                    event_payload={"delta": token},
+                    seq_no=event_seq,
                 )
             )
-            sequence += 1
+            event_seq += 1
 
         db.add(
             ExecutionEvent(
-                event_uid=generate_uid("evt"),
                 execution_id=execution.id,
-                sequence=sequence,
                 event_type="message_end",
-                event_status="success",
-                summary="execution finished",
-                payload={"status": "completed"},
+                event_payload={"status": "completed", "finish_reason": "stop"},
+                seq_no=event_seq,
             )
         )
 
@@ -370,3 +417,7 @@ class ResponseService:
     @staticmethod
     def _format_sse_event(event: str, payload: dict) -> str:
         return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+    @staticmethod
+    def _preview_text(text: str) -> str:
+        return text[:500]

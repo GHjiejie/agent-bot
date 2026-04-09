@@ -52,8 +52,12 @@ async def get_execution(
             Execution.response_id,
             ChatSession.session_uid,
             User.user_uid,
+            Execution.trace_id,
             Execution.model,
             Execution.execution_status,
+            Execution.finish_reason,
+            Execution.error_code,
+            Execution.error_message,
             Execution.started_at,
             Execution.ended_at,
         )
@@ -81,7 +85,7 @@ async def list_execution_events(
     stmt = (
         select(ExecutionEvent)
         .where(ExecutionEvent.execution_id == execution.id)
-        .order_by(ExecutionEvent.sequence.asc())
+        .order_by(ExecutionEvent.seq_no.asc())
     )
     records = list((await db.scalars(stmt)).all())
     return success_response(
@@ -159,8 +163,12 @@ async def stop_execution(
     if execution.user_id != current_user.id:
         raise AppException(status_code=404, code=4003, message="execution not found")
     if execution.execution_status == "running":
-        execution.execution_status = "cancelled"
+        execution.execution_status = "stopped"
+        execution.finish_reason = "stop"
         execution.ended_at = utcnow()
+        session_record = await db.get(ChatSession, execution.session_id)
+        if session_record:
+            session_record.status = "stopped"
         await db.commit()
         await db.refresh(execution)
 
