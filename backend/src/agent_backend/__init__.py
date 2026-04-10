@@ -1,2 +1,0 @@
-"""LangGraph Agent platform backend."""
-

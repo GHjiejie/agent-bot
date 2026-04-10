@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from agent_backend.schemas.common import ORMModel, TimestampedModel
+from schemas.common import ORMModel, TimestampedModel
 
 
 class SessionCreate(BaseModel):

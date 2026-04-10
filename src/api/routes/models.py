@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
-from agent_backend.api.deps import openai_auth
-from agent_backend.services.response_service import ResponseService
+from api.deps import openai_auth
+from services.response_service import ResponseService
 
 
 router = APIRouter()

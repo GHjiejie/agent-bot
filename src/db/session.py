@@ -8,8 +8,8 @@ from sqlalchemy import inspect
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from agent_backend.core.config import get_settings
-from agent_backend.db.base import Base
+from core.config import get_settings
+from db.base import Base
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 MYSQL_SCHEMA_PATH = PROJECT_ROOT / "sql" / "mysql_init.sql"

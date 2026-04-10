@@ -6,11 +6,11 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from agent_backend.api.router import api_router
-from agent_backend.core.config import get_settings
-from agent_backend.core.errors import AppException
-from agent_backend.core.responses import success_response
-from agent_backend.db.session import close_engine, init_db
+from api.router import api_router
+from core.config import get_settings
+from core.errors import AppException
+from core.responses import success_response
+from db.session import close_engine, init_db
 
 
 @asynccontextmanager
@@ -48,3 +48,4 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+

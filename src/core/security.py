@@ -1,7 +1,7 @@
 from fastapi import Header
 
-from agent_backend.core.config import get_settings
-from agent_backend.core.errors import AppException
+from core.config import get_settings
+from core.errors import AppException
 
 
 def extract_bearer_token(authorization: str | None) -> str | None:

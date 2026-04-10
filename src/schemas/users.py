@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, EmailStr
 
-from agent_backend.schemas.common import TimestampedModel
+from schemas.common import TimestampedModel
 
 
 class UserCreate(BaseModel):

@@ -4,10 +4,10 @@ from fastapi import Depends, Header
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_backend.core.errors import AppException
-from agent_backend.core.security import validate_openai_auth
-from agent_backend.db.models import User
-from agent_backend.db.session import get_db_session
+from core.errors import AppException
+from core.security import validate_openai_auth
+from db.models import User
+from db.session import get_db_session
 
 
 async def require_platform_user(

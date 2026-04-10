@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from agent_backend.schemas.common import ORMModel
+from schemas.common import ORMModel
 
 
 class ExecutionRead(ORMModel):

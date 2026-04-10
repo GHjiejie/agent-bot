@@ -6,8 +6,8 @@ from typing import Any
 from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, JSON, SmallInteger, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from agent_backend.db.base import Base, TimestampMixin
-from agent_backend.utils.datetime import utcnow
+from db.base import Base, TimestampMixin
+from utils.datetime import utcnow
 
 BigIntType = BigInteger().with_variant(Integer, "sqlite")
 

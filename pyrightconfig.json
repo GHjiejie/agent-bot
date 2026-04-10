@@ -1,0 +1,12 @@
+{
+  "venvPath": ".",
+  "venv": ".venv",
+  "include": [
+    "main.py",
+    "src",
+    "tests"
+  ],
+  "extraPaths": [
+    "src"
+  ]
+}

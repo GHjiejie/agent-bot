@@ -12,46 +12,24 @@
 ## 项目结构与职责
 
 ```text
-backend/
-├── pyproject.toml                  # uv / Python 依赖与测试配置
+.
+├── pyproject.toml                 # uv / Python 依赖与测试配置
 ├── README.md                      # 后端说明、结构职责、启动方式
 ├── .env.example                   # 本地 MySQL 开发环境示例配置
+├── main.py                        # FastAPI 应用入口，供 uvicorn 直接启动
 ├── sql/
 │   └── mysql_init.sql             # 对齐 database.md 的 MySQL 初始化脚本
-├── src/agent_backend/
-│   ├── main.py                    # FastAPI 应用入口、生命周期、异常处理
-│   ├── api/
-│   │   ├── deps.py                # Header 鉴权依赖、平台用户上下文解析
-│   │   ├── router.py              # 聚合所有路由并统一挂载前缀
-│   │   └── routes/
-│   │       ├── health.py          # 健康检查
-│   │       ├── models.py          # /v1/models
-│   │       ├── responses.py       # /v1/responses
-│   │       ├── users.py           # /api/users*
-│   │       ├── sessions.py        # /api/sessions*、消息列表
-│   │       └── executions.py      # /api/executions*、/api/chat/stop
-│   ├── core/
-│   │   ├── config.py              # 配置中心，读取 DATABASE_URL / API_KEY 等环境变量
-│   │   ├── errors.py              # 业务异常定义
-│   │   ├── responses.py           # 统一业务接口返回格式
-│   │   └── security.py            # OpenAI 兼容层鉴权
-│   ├── db/
-│   │   ├── base.py                # SQLAlchemy Base 与时间戳基类
-│   │   ├── models.py              # 与 database.md 对齐的 ORM 表结构
-│   │   └── session.py             # engine、AsyncSession、SQLite/MySQL 初始化逻辑
-│   ├── schemas/
-│   │   ├── common.py              # ORM 输出模型公共基类
-│   │   ├── responses.py           # /v1/responses 协议模型
-│   │   ├── users.py               # 用户请求与响应模型
-│   │   ├── sessions.py            # 会话与消息请求响应模型
-│   │   └── executions.py          # 执行链路请求响应模型
-│   ├── services/
-│   │   ├── response_service.py    # /v1/responses 编排入口，负责按新表结构落库
-│   │   └── simulation.py          # 可替换的 LangGraph 模拟执行器
-│   └── utils/
-│       └── ids.py                 # 平台 UID 生成
-└── tests/
-    └── test_api.py                # 核心接口联调测试
+├── src/
+│   ├── api/                       # 路由、依赖与接口聚合
+│   ├── core/                      # 配置、错误、鉴权、通用响应
+│   ├── db/                        # ORM、会话工厂、数据库初始化
+│   ├── schemas/                   # Pydantic 请求响应模型
+│   ├── services/                  # 响应编排与模拟执行器
+│   └── utils/                     # 时间、ID 等基础工具
+├── tests/
+│   └── test_api.py                # 核心接口联调测试
+├── data/                          # 本地 SQLite / 调试数据目录
+└── startmysql.bash                # 本地 MySQL Docker 启动脚本
 ```
 
 ### 分层原则
@@ -66,9 +44,8 @@ backend/
 ## 运行方式
 
 ```bash
-cd backend
 uv sync
-uv run uvicorn agent_backend.main:app --reload
+uv run uvicorn main:app --reload
 ```
 
 建议先准备环境变量：

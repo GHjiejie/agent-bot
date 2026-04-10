@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from agent_backend.schemas.responses import FunctionToolDefinition
-from agent_backend.utils.datetime import utcnow
+from schemas.responses import FunctionToolDefinition
+from utils.datetime import utcnow
 
 
 @dataclass(slots=True)

@@ -2,10 +2,10 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_backend.api.deps import openai_auth
-from agent_backend.db.session import get_db_session
-from agent_backend.schemas.responses import ResponseCreateRequest
-from agent_backend.services.response_service import ResponseService
+from api.deps import openai_auth
+from db.session import get_db_session
+from schemas.responses import ResponseCreateRequest
+from services.response_service import ResponseService
 
 
 router = APIRouter()

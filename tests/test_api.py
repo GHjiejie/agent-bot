@@ -8,13 +8,13 @@ def build_client(tmp_path, monkeypatch) -> TestClient:
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("API_KEY", "test-api-key")
 
-    from agent_backend.core.config import get_settings
-    from agent_backend.db.session import reset_session_resources
+    from core.config import get_settings
+    from db.session import reset_session_resources
 
     get_settings.cache_clear()
     reset_session_resources()
 
-    from agent_backend.main import create_app
+    from main import create_app
 
     app = create_app()
     return TestClient(app)

@@ -4,13 +4,13 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_backend.api.deps import require_platform_user
-from agent_backend.core.errors import AppException
-from agent_backend.core.responses import success_response
-from agent_backend.db.models import ChatSession, Message, User
-from agent_backend.db.session import get_db_session
-from agent_backend.schemas.sessions import MessageRead, SessionCreate, SessionRead, SessionUpdate
-from agent_backend.utils.ids import generate_uid
+from api.deps import require_platform_user
+from core.errors import AppException
+from core.responses import success_response
+from db.models import ChatSession, Message, User
+from db.session import get_db_session
+from schemas.sessions import MessageRead, SessionCreate, SessionRead, SessionUpdate
+from utils.ids import generate_uid
 
 
 router = APIRouter()

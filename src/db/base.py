@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlalchemy import DateTime, MetaData
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from agent_backend.utils.datetime import utcnow
+from utils.datetime import utcnow
 
 
 class Base(DeclarativeBase):

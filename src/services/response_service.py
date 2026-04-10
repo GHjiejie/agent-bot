@@ -7,9 +7,9 @@ from typing import AsyncIterator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_backend.core.config import get_settings
-from agent_backend.core.errors import AppException
-from agent_backend.db.models import (
+from core.config import get_settings
+from core.errors import AppException
+from db.models import (
     ChatSession,
     Execution,
     ExecutionEvent,
@@ -20,7 +20,7 @@ from agent_backend.db.models import (
     ToolCall,
     User,
 )
-from agent_backend.schemas.responses import (
+from schemas.responses import (
     ModelCard,
     ModelList,
     OutputMessage,
@@ -29,9 +29,9 @@ from agent_backend.schemas.responses import (
     ResponseObject,
     UsageStats,
 )
-from agent_backend.services.simulation import WorkflowSimulationResult, WorkflowSimulator
-from agent_backend.utils.datetime import utcnow
-from agent_backend.utils.ids import generate_uid
+from services.simulation import WorkflowSimulationResult, WorkflowSimulator
+from utils.datetime import utcnow
+from utils.ids import generate_uid
 
 
 class ResponseService:
